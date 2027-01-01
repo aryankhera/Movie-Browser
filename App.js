@@ -1,125 +1,104 @@
-import React from 'react';
-import { StyleSheet, Text, View,Image,FlatList,TouchableOpacity,TextInput, Button, ActivityIndicator } from 'react-native';
-import {searchMovies} from './api';
-import {createAppContainer} from 'react-navigation';
-import {createStackNavigator} from 'react-navigation-stack';
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator, Button, FlatList, Image, StyleSheet, Text,
+  TextInput, TouchableOpacity, View,
+} from 'react-native';
+import { NavigationContainer } from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { searchMovies } from './api';
 import InfoScreen from './InfoScreen';
 
-class HomeScreen extends React.Component{
-  static navigationOptions={
-    title:"Movie Browser",
-    headerTintColor:"white",
-    headerStyle:{
-      backgroundColor:"teal"
-    },
-  };
-  state={
-    movies:[],
-    search:"",
-    isMounted:false,
-    isLoading:false,
-  }
-  
-  getMovies= async ()=>{
-    try{
-      this.setState(
-        {
-          movies:await searchMovies(this.state.search),
-          error:false,
-          isLoading:false
-        }    
-        )
-      }
-      catch(err){
-        this.setState({
-          error:true,
-          isLoading:false
-        })
-      }
-  }
-  handleText=(text)=>{
-    this.setState({
-      search:text,
-      isLoading:true
-    })
-  }
-  componentDidMount(){
-    this.setState({
-      isMounted:true,
-    })
-  }
-  componentDidUpdate(){
-   if(this.state.isMounted)
-    this.getMovies();
-  
-  }
-  componentWillUnmount(){
-    this.setState({
-      isMounted:false
-    })
-  }
+function HomeScreen({ navigation }) {
+  const [search, setSearch] = useState('');
+  const [movies, setMovies] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const query = search.trim();
 
-  render(){
-    return (
-      <View style={styles.container}>
-        <Text style={styles.title}>Search</Text>
-        <TextInput 
+  useEffect(() => {
+    setMovies([]);
+    setError(false);
+    setLoading(Boolean(query));
+    if (!query) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(async () => {
+      try {
+        const results = await searchMovies(query, signal);
+        if (!signal.aborted) setMovies(results);
+      } catch {
+        if (!signal.aborted) setError(true);
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, retry]);
+
+  return (
+    <View style={styles.container}>
+      <Text style={styles.title}>Search</Text>
+      <TextInput
         placeholder="Enter a movie name"
-        onChangeText={(text)=>this.handleText(text)}
-        value={this.state.search}
+        onChangeText={setSearch}
+        value={search}
         style={styles.input}
-        />
-        {this.state.isLoading && <ActivityIndicator size="large" color="teal" />}
-        {this.state.error && <React.Fragment>
-          <Text>Network Error</Text>
-          <Button title="Retry" onPress={()=>{
-            this.setState({error:false,
-            })
-            this.getMovies()
-          }}/>
-          </React.Fragment>}
+      />
+      {loading && <ActivityIndicator size="large" color="teal" />}
+      {error && <>
+        <Text>Network Error</Text>
+        <Button title="Retry" onPress={() => setRetry(n => n + 1)} />
+      </>}
       <FlatList
-      data={this.state.movies}
-      contentContainerStyle={styles.flatList}
-      renderItem={({item:movie})=>{
-        return(
-          <View>
-          <TouchableOpacity style={styles.tile} onPress={()=>this.props.navigation.navigate("info",{imdbID:movie["imdbID"],poster:movie["Poster"],title:movie["Title"]})}>
-
-          <Image
-        source={{uri:movie["Poster"]}}
-        style={{width:75,height:100}}
-        />
-        <View style={styles.tileTextView}>
-      <Text style={styles.tileText}>{movie["Title"]}</Text>
-        </View>
-        </TouchableOpacity>
-      </View>
-        );
-      }}
-      keyExtractor={(item)=>item["id"]}
+        data={movies}
+        style={{ width: '100%' }}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.flatList}
+        keyExtractor={movie => movie.imdbID}
+        renderItem={({ item: { imdbID, Poster, Title } }) => (
+          <TouchableOpacity
+            style={styles.tile}
+            onPress={() => navigation.navigate('info', { imdbID, poster: Poster, title: Title })}
+          >
+            {Poster && Poster !== 'N/A' && (
+              <Image source={{ uri: Poster }} style={{ width: 75, height: 100 }} />
+            )}
+            <View style={styles.tileTextView}>
+              <Text style={styles.tileText}>{Title}</Text>
+            </View>
+          </TouchableOpacity>
+        )}
       />
     </View>
   );
 }
+
+const Stack = createNativeStackNavigator();
+
+export default function App() {
+  return (
+    <NavigationContainer>
+      <Stack.Navigator screenOptions={{
+        headerTintColor: 'white',
+        headerStyle: { backgroundColor: 'teal' },
+      }}>
+        <Stack.Screen name="home" component={HomeScreen} options={{ title: 'Movie Browser' }} />
+        <Stack.Screen name="info" component={InfoScreen} options={({ route: { params } }) => ({
+          title: params.title.length > 25 ? 'Details' : params.title,
+        })} />
+      </Stack.Navigator>
+    </NavigationContainer>
+  );
 }
 
-const AppNavigator=createAppContainer(
-  createStackNavigator({
-    home:HomeScreen,
-    info:InfoScreen
-  },
-  {
-    initialRouteName:"home"
-  })
-);
-
-export default App=(props)=>{
-  return(<AppNavigator/>);
-}
 const styles = StyleSheet.create({
   container: {
-    flexGrow: 1,
+    flex: 1,
     backgroundColor: '#fff',
     alignItems: 'center',
     justifyContent: 'center',
@@ -130,7 +109,7 @@ const styles = StyleSheet.create({
     fontWeight:"bold",
     margin:15,
     alignSelf:"flex-start"
-    
+
   },
   input:{
     width:"80%",
@@ -150,13 +129,13 @@ const styles = StyleSheet.create({
   tileText:{
     flexWrap:"wrap",
     fontSize:14,
-    
+
   },
   tileTextView:{
     flexShrink:1,
     justifyContent:"flex-start",
     padding:10,
-    alignSelf:"center"    
+    alignSelf:"center"
   },
   flatList:{
     paddingBottom:80,
