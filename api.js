@@ -1,43 +1,26 @@
-fetch = require('node-fetch');
 const API_KEY='cca7f892';
 
-//Get List of Movies
-fetchMovies= async (search,page=1)=>{
-    try{
-    response= await fetch(`http://www.omdbapi.com/?apikey=${API_KEY}&page=${page}&s=${encodeURI(search)}`);
-    result= await response.json();
-    }
-    catch(err){
-        throw new Error();
-    }
-    return result;
+async function request(params, signal) {
+  const response = await fetch(`https://www.omdbapi.com/?apikey=${API_KEY}&${params}`, { signal });
+  if (!response.ok) throw new Error(`OMDb HTTP ${response.status}`);
+  return response.json();
 }
 
-export const searchMovies= async (search,page=1,maxpage=2)=>{
-    let list=[]
-    try{
-    do{
-        result=await fetchMovies(search,page++);
-        list=list.concat(result["Search"])
-    }
-    while(result['Response']==="True"&&page<=maxpage)
-}
-    catch(err){
-        throw new Error();
-    }
-    return list.filter((item)=>item!==undefined).map((movie,key)=>({id:key.toString(),...movie}));
+export async function searchMovies(search, signal) {
+  const query = encodeURIComponent(search);
+  const first = await request(`s=${query}&page=1`, signal);
+  if (first.Response === 'False') {
+    if (['Movie not found!', 'Too many results.'].includes(first.Error)) return [];
+    throw new Error(first.Error);
+  }
+  const movies = first.Search;
+  if (Number(first.totalResults) <= movies.length || signal?.aborted) return movies;
+  const second = await request(`s=${query}&page=2`, signal);
+  return movies.concat(second.Search ?? []);
 }
 
-//Get Description
-
-export const fetchDescription= async (imdbID)=>{
-    try{
-
-        response= await fetch(`http://www.omdbapi.com/?apikey=${API_KEY}&i=${encodeURI(imdbID)}&plot=full`);
-        result= await response.json();
-    }
-    catch(err){
-        throw new Error();
-    }
-    return result;
+export async function fetchDescription(imdbID, signal) {
+  const movie = await request(`i=${encodeURIComponent(imdbID)}&plot=full`, signal);
+  if (movie.Response === 'False') throw new Error(movie.Error);
+  return movie;
 }

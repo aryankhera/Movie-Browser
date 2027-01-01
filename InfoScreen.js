@@ -1,88 +1,55 @@
-import React from 'react';
-import {View,Text,ScrollView,Image, ActivityIndicator,StyleSheet,Button,} from 'react-native';
-import {fetchDescription} from './api'
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Button, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { fetchDescription } from './api';
 
-export default class InfoScreen extends React.Component{
-    state={
-        description:{},
-        isLoading:true
-    }
-    static navigationOptions=({navigation})=>{
-        let title=navigation.getParam("title");
-        return{
-            title:title.length>25?"Details":title,
-            headerTintColor:"white",
-            headerStyle:{
-              backgroundColor:"teal"
-            }
-        }
-    };
-    getDescription= async()=>{
-        try{
+export default function InfoScreen({ route }) {
+  const { imdbID, title, poster } = route.params;
+  const [movie, setMovie] = useState(null);
+  const [retry, setRetry] = useState(0);
+  const [error, setError] = useState(false);
 
-            this.setState(
-                {
-                    description:await fetchDescription(this.props.navigation.getParam("imdbID")),
-                    isLoading:false
-                }); 
-            }
-            catch(err){
-                this.setState({
-                    error:true,
-                })
-            }
-        }
-        componentDidMount(){
-     this.getDescription();   
-    }
-    render(){
-        return(
-            <View style={styles.root}>
-            <ScrollView contentContainerStyle={styles.container}>
-                {this.props.navigation.getParam('poster')!=="N/A" && <Image
-                source={{uri:this.props.navigation.getParam('poster')}}
-                style={{width:300,height:400,marginBottom:10}}
-                />}
-                {this.state.error && <React.Fragment>
-                <Text>Network Error</Text>
-                <Button title="Retry" onPress={()=>{
-                    this.setState({
-                        error:false,
-                        isLoading:false
-                    })
-                    this.getDescription()
-                }}/>
-                </React.Fragment>}
-                {this.state.isLoading?<ActivityIndicator size="large" color="teal"/>:(
-                <React.Fragment>
-                <Text style={styles.title}>{this.props.navigation.getParam('title')}</Text>
-                 <Bold title="IMDB Rating:" style={{color:"#d4cdcd",alignSelf:"flex-start",marginLeft:15,marginTop:15}}/>  
-                 <View style={{...styles.ratingIndicatorBack,...styles.ratingIndicator}}>
-                 <View style={{...styles.ratingIndicatorFront,width:10*parseFloat(this.state.description["imdbRating"])+"%"}}>
-                    <Text style={{color:"#d4cdcd",marginTop:15}}>
-                    {this.state.description!=={} && this.state.description["imdbRating"]}{"\n"}
-                     </Text>
-                 </View>
-                 </View>
-                <Text style={styles.description}>
-                    <Bold title="Type:" /> {this.state.description!=={} && this.state.description["Type"]}{"\n"}
-                    <Bold title="Genre:" /> {this.state.description!=={} && this.state.description["Genre"]}{"\n"}
-                    <Bold title="Cast:" />  {this.state.description!=={} && this.state.description["Actors"]}{"\n"}
-                    <Bold title="Director:" />  {this.state.description!=={} && this.state.description["Director"]}{"\n"}
-                    <Bold title="Plot:" />  {this.state.description!=={} && this.state.description["Plot"]}{"\n"}
-                </Text>
-                </React.Fragment>)}
-            </ScrollView>
-            </View>
-        );
-    }
-}
-const Bold=(props)=>{
-    return(
-        <Text style={{...props.style,fontWeight:"bold"}}>
-            {props.title}
-        </Text>
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setError(false);
+    setMovie(null);
+    fetchDescription(imdbID, signal).then(
+      result => { if (!signal.aborted) setMovie(result); },
+      () => { if (!signal.aborted) setError(true); },
     );
+    return () => controller.abort();
+  }, [imdbID, retry]);
+
+  const rating = Number(movie?.imdbRating);
+  return (
+    <View style={styles.root}>
+      <ScrollView contentContainerStyle={styles.container}>
+        {poster && poster !== 'N/A' && (
+          <Image source={{ uri: poster }} style={{ width: 300, height: 400, marginBottom: 10 }} />
+        )}
+        {error ? <>
+          <Text style={styles.title}>Could not load details</Text>
+          <Button title="Retry" onPress={() => setRetry(n => n + 1)} />
+        </> : !movie ? <ActivityIndicator size="large" color="teal" /> : <>
+          <Text style={styles.title}>{title}</Text>
+          <Text style={styles.description}>IMDb Rating: {movie.imdbRating}</Text>
+          {Number.isFinite(rating) && (
+            <View style={[styles.ratingIndicatorBack, styles.ratingIndicator]}>
+              <View style={[styles.ratingIndicatorFront, { width: 10 * rating + '%' }]} />
+            </View>
+          )}
+          <Text style={styles.description}>
+            {Object.entries({ Type: 'Type', Genre: 'Genre', Actors: 'Cast', Director: 'Director', Plot: 'Plot' })
+              .map(([key, label]) => (
+                <Text key={key}>
+                  <Text style={{ fontWeight: 'bold' }}>{label}: </Text>{movie[key]}{'\n'}
+                </Text>
+              ))}
+          </Text>
+        </>}
+      </ScrollView>
+    </View>
+  );
 }
 
 const styles=StyleSheet.create({
